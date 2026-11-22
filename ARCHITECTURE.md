@@ -14,9 +14,9 @@ One Raspberry Pi 4 hosts **three separate code bases**. Only one of them is this
 |---|---|---|---|
 | `~/BirdNET-Pi` | Acoustic bird ID engine (recording, analysis, `birds.db`) | `Nachtzuster/BirdNET-Pi` (upstream, **not a fork**) | Upstream project — do not edit |
 | `~/birdnet` | **This repo**: Flask website + MLOps pipeline | `dclengacher/winstonsalembirds` (public) | David |
-| `~/mesh` | Meshtastic experiments ("meshlab"): logger, experiment scripts, results | **None yet** → `dclengacher/meshlab` (planned) | David |
+| `~/mesh` | Radio experiments ("meshlab"): Meshtastic exp2 logger, APRS twin, experiment metadata | `dclengacher/meshlab` (public) | David |
 
-Data flows one way: `~/BirdNET-Pi` and `~/mesh` **write** their own data; `~/birdnet` only **reads** it (`birds.db`, `~/mesh/meshmap.db`) and never imports their code.
+Data flows one way: `~/BirdNET-Pi` and `~/mesh` **write** their own data; `~/birdnet` only **reads** it (`birds.db`, `~/mesh/exp2.db`, `~/mesh/meshmap.db`) and never imports their code. `~/mesh` also reads `birds.db` (wittboy weather for message payloads), read-only.
 
 **Sync rule (all repos):** the Pi is the only place code is edited. Edit → test → commit → push. Never edit on GitHub's website. Data, databases, logs and keys are never committed.
 
@@ -41,6 +41,8 @@ The app itself runs **on the Raspberry Pi**, not on a conventional host — see 
 │   ├── call_flow.py            # Blueprint: /call-flow (7-day detection flow decomposition)
 │   ├── radio_lab.py            # Blueprint: /radio-lab (client-side simulated mesh animation, no DB)
 │   ├── meshmap_page.py         # Blueprint: /meshmap — READS ~/mesh/meshmap.db (read-only), draws LoRa coverage map
+│   ├── mesh_status.py          # Blueprint: /mesh-status — READS ~/mesh/exp2.db (read-only): node cards, link-asymmetry,
+│   │                            # hourly delivery+weather, battery, one-row-per-node-per-cycle route table
 │   ├── push_alltime.py         # Cron/manual script: pushes all-time species table to Cloudflare Worker fallback
 │   └── push_snapshot.py        # Cron/manual script: pushes "top species today" snapshot to the same fallback
 │
@@ -56,6 +58,7 @@ The app itself runs **on the Raspberry Pi**, not on a conventional host — see 
 │   ├── call_flow.html          # "/call-flow"
 │   ├── radio_lab.html          # "/radio-lab" — Communications & Radio Science Lab landing
 │   ├── meshmap.html            # "/meshmap" — Leaflet map, green = ACKed, red = missed
+│   ├── mesh_status.html        # "/mesh-status" — Mesh Lab Live (Chart.js charts + full-route table)
 │   └── partials/               # header.html, nav.html — shared two-group nav (Birds / Radio Lab)
 │
 ├── static/
@@ -166,15 +169,24 @@ Two independent modeling scripts both consume `extracted_data.csv` (each capped 
 
 ## 8. Meshlab (separate project, feeds the Radio Lab pages)
 
-Meshtastic LoRa experiments live in `~/mesh`, **not** in this repo. This repo only contains the read-only page that displays their results.
+Radio experiments live in `~/mesh` (repo `dclengacher/meshlab`), **not** in this repo. This repo only contains read-only pages that display their results. Details, data model and lessons: `LEARNINGS.md` in the meshlab repo.
 
-- **Hardware:** Heltec V4 "Broad St Station" (`!1ba2a430`) on Pi USB (`/dev/ttyACM0`), 30 dBm; SenseCAP T1000-E (`!c1ce9509`) mobile; more nodes arriving.
-- **Python env:** `~/mesh-venv` (separate from BirdNET and `mlops_venv`). CLI: `~/mesh-venv/bin/meshtastic`.
-- **Logger:** `~/mesh/meshmap.py` run by `meshmap.service`. Sends an ACK-requested DM to the T1000 every `INTERVAL` seconds (1200 at home, 60 for drive tests) and logs sends/ACKs/SNR/RSSI and T1000 positions to `~/mesh/meshmap.db`.
-- **Experiments:** `~/mesh/exp1.py` etc. → one CSV row per packet in `~/mesh/*.csv`.
-- **One USB client at a time:** stop `meshmap` before running the CLI or any experiment script.
-- **Display:** `app/meshmap_page.py` + `templates/meshmap.html` in this repo read `meshmap.db` read-only.
-- Details, decisions and lessons: `LEARNINGS.md` in the meshlab repo.
+- **Meshtastic:** Heltec V4 home base on Pi USB (`/dev/ttyACM0`) + Rak2 (UNCSA catwalk relay), Rak1 and T1000 (mobile). All nodes on Long Moderate, slot 20 (off the public mesh for now).
+- **APRS:** Yaesu FT-65 via Digirig (USB audio card 4 + `/dev/ttyUSB0` PTT) and Direwolf; mobile BTech UV-Pro + APRSdroid.
+- **Services:** `exp2` (enabled — traceroute + weather DM to each node every 4 min → `~/mesh/exp2.db`); `direwolf` + `aprs_exp` (currently disabled → `~/mesh/aprs.db`); `meshmap` (retired, disabled).
+- **One USB client per radio:** stop `exp2` before running the Meshtastic CLI.
+- **Display:** `app/mesh_status.py` (`/mesh-status`) and `app/meshmap_page.py` (`/meshmap`) read the meshlab databases read-only.
+
+### System-level changes made for meshlab (affect BirdNET too)
+- `/etc/modprobe.d/usb-audio-order.conf` pins BirdNET's mic (TI PCM2902 `08bb:2902`) to card 3 and the Digirig (C-Media `0d8c:0012`) to card 4.
+- `/etc/udev/rules.d/90-digirig-no-pulse.rules` hides the Digirig from PulseAudio, so BirdNET's `REC_CARD=default` can never record radio audio. `REC_CARD` itself was left at `default` (a direct `plughw:3,0` broke recording because the mic is shared via PulseAudio). Backup: `/etc/birdnet/birdnet.conf.bak`.
+- Digirig capture gain lowered and saved with `alsactl store`.
+- Ports 8000/8001 are taken by BirdNET services; Direwolf uses 8100/8101.
+
+## Changelog — 2026-11-22
+- §0: meshlab repo now exists (`dclengacher/meshlab`); `~/mesh` reads birds.db for weather.
+- §2: added `mesh_status.py` / `mesh_status.html` (`/mesh-status`, Mesh Lab Live).
+- §8 rewritten: exp2 + APRS services, radios, and the system-level audio changes (modprobe card pinning, udev PulseAudio ignore, ALSA gain).
 
 ## Changelog — 2026-11-20
 - Added §0 whole-Pi map (three code bases, ownership, one-way sync rule) and §8 meshlab.
