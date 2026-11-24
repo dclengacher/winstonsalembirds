@@ -3,32 +3,41 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="refresh" content="120">
     <title>Mesh Lab Live — Winston-Salem Bird Station</title>
-    <meta name="description" content="Live lab notebook for a 4-node Meshtastic LoRa experiment in Winston-Salem: full routes, per-hop SNR in both directions, delivery, weather and battery.">
+    <meta name="description" content="Live lab notebook for a 4-node Meshtastic LoRa experiment in Winston-Salem: a fixed rooftop link modeled against weather, and field tests mapped over time.">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <style>
         body { font-family:-apple-system,"Segoe UI",Arial,sans-serif; margin:20px; background:#f4f6f8; color:#333; }
         .container { max-width:1100px; margin:0 auto; }
         h1 { font-size:1.5rem; color:#1f4e79; text-align:center; margin:0 0 4px; }
-        h2 { font-size:1.05rem; color:#1f4e79; margin:0 0 8px; }
+        h2 { font-size:1.1rem; color:#1f4e79; margin:0 0 6px; }
         .sub { text-align:center; color:#666; font-size:.9rem; margin:0 0 18px; }
-        .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:16px; }
-        .card { background:#fff; border-radius:10px; padding:12px 14px; }
-        .card .name { color:#1f4e79; font-weight:bold; }
-        .card .big { font-size:1.8rem; font-weight:bold; color:#2c3e50; }
-        .card .row { display:flex; justify-content:space-between; font-size:.85rem; padding:2px 0; border-bottom:1px solid #f0f0f0; }
-        .panel { background:#fff; border-radius:10px; padding:12px 14px; margin-bottom:16px; }
-        .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-        .note { color:#777; font-size:.8rem; margin:4px 0 0; }
+        .panel { background:#fff; border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+        .lead { color:#555; font-size:.88rem; margin:0 0 10px; }
+        .note { color:#777; font-size:.8rem; margin:6px 0 0; }
         .scroll { overflow-x:auto; }
-        table { border-collapse:collapse; font-size:.82rem; min-width:900px; width:100%; }
+        table { border-collapse:collapse; font-size:.82rem; width:100%; }
         th, td { padding:6px 8px; text-align:left; border-bottom:1px solid #eee; white-space:nowrap; }
         th { background:#1f4e79; color:#fff; font-weight:normal; }
         th.tr { background:#2a6496; } th.msg { background:#3d7a4a; }
+        td.num { text-align:right; font-variant-numeric:tabular-nums; }
+        tr.all td { font-weight:bold; background:#f6f9fc; }
+        tr.grp td.g { color:#1f4e79; font-weight:bold; }
         .path { background:#eef3f8; border-radius:5px; padding:1px 6px; }
         .yes { color:#2e8b57; font-weight:bold; } .no { color:#c0392b; font-weight:bold; }
         .err { background:#fdecea; color:#a33; padding:10px; border-radius:8px; }
-        @media (max-width:700px) { .grid2 { grid-template-columns:1fr; } body { margin:10px; } }
+        dl.defs { display:grid; grid-template-columns:max-content 1fr; gap:3px 12px; font-size:.8rem; color:#555; margin:10px 0 0; }
+        dl.defs dt { font-weight:bold; color:#1f4e79; }
+        dl.defs dd { margin:0; }
+        #schem { width:100%; max-width:760px; display:block; margin:0 auto 8px; }
+        #fmap { height:520px; border-radius:8px; }
+        .ctrl { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:0 0 8px; font-size:.85rem; }
+        .ctrl button { background:#1f4e79; color:#fff; border:0; border-radius:6px; padding:5px 12px; cursor:pointer; }
+        .ctrl input[type=range] { flex:1; min-width:180px; }
+        #clock { font-variant-numeric:tabular-nums; min-width:110px; font-weight:bold; color:#1f4e79; }
+        .legend { background:#fff; padding:6px 8px; border-radius:6px; font-size:.75rem; line-height:1.5; box-shadow:0 1px 4px rgba(0,0,0,.2); }
+        .sw { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+        @media (max-width:700px) { body { margin:10px; } #fmap { height:420px; } }
     </style>
 </head>
 <body>
@@ -36,39 +45,110 @@
     <div style="text-align:center;">{% include "partials/header.html" %}</div>
     {% include "partials/nav.html" %}
     <h1>Mesh Lab Live</h1>
-    <p class="sub">Home station (Heltec V4, 30 dBm) → 3 nodes · Long Moderate · each node gets a traceroute + a weather message every 4 min · last 24 h · updated {{ updated }}</p>
+    <p class="sub">Home station (Heltec V4, 30 dBm) → 3 Meshtastic nodes · Long Moderate · each node gets a traceroute + a weather message every 4 min · updated {{ updated }}</p>
     {% if err %}<p class="err">Data not available: {{ err }}</p>{% endif %}
 
-    <div class="cards">
-    {% for c in cards %}
-        <div class="card">
-            <div class="name">{{ c.name }}</div>
-            <div class="big">{% if c.deliv is not none %}{{ c.deliv }}%{% else %}–{% endif %}</div>
-            <div class="row"><span>Messages delivered</span><b>{{ c.n }} sent</b></div>
-            <div class="row"><span>Traceroutes answered</span><b>{% if c.tr is not none %}{{ c.tr }}% of {{ c.tn }}{% else %}–{% endif %}</b></div>
-            <div class="row"><span>Avg latency</span><b>{% if c.lat %}{{ c.lat }} s{% else %}–{% endif %}</b></div>
-            <div class="row"><span>Latest SNR out / back</span><b>{{ c.snr_out }} / {{ c.snr_back }} dB</b></div>
-            <div class="row"><span>Latest return path</span><b>{{ (c.route_back or "–")|replace(" > ", " → ") }}</b></div>
-            <div class="row"><span>Battery</span><b>{% if c.batt is not none %}{% if c.batt > 100 %}external power{% else %}{{ c.batt }}%{% endif %}{% if c.volt %} · {{ c.volt }} V{% endif %}{% else %}–{% endif %}</b></div>
-        </div>
-    {% endfor %}
-    </div>
-
+    {# ---------------------------------------------------------- 1. fixed link #}
+    {% if link %}
     <div class="panel">
-        <h2>Link asymmetry — SNR leaving home vs. arriving home</h2>
-        <div class="grid2" id="asym"></div>
-        <p class="note">Solid = first hop out of the home station (H4 → next node). Dashed = last hop back into it. LoRa on Long Moderate decodes down to about −17 dB.</p>
+        <h2>1 · The fixed link: home station → Rak2</h2>
+        <p class="lead">Rak2 sits on a campus catwalk and carries about 90% of all traffic. Neither node moves, so any change in this link comes from the air between them, not the geography. Only periods when the other two nodes were at home are used.</p>
+        {% set a = link.all %}
+        <svg id="schem" viewBox="0 0 760 210" role="img" aria-label="Schematic of the home station to Rak2 link">
+            <defs>
+                <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1f4e79"/></marker>
+                <marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+            </defs>
+            <circle cx="90" cy="105" r="46" fill="#eef3f8" stroke="#1f4e79" stroke-width="2"/>
+            <text x="90" y="101" text-anchor="middle" font-size="15" font-weight="bold" fill="#1f4e79">H4</text>
+            <text x="90" y="119" text-anchor="middle" font-size="10" fill="#555">home · 30 dBm</text>
+            <circle cx="670" cy="105" r="46" fill="#eef3f8" stroke="#1f4e79" stroke-width="2"/>
+            <text x="670" y="101" text-anchor="middle" font-size="15" font-weight="bold" fill="#1f4e79">Rak2</text>
+            <text x="670" y="119" text-anchor="middle" font-size="10" fill="#555">catwalk · 22 dBm</text>
+            <line x1="140" y1="88" x2="616" y2="88" stroke="#1f4e79" stroke-width="3" marker-end="url(#ah)"/>
+            <text x="380" y="78" text-anchor="middle" font-size="13" fill="#1f4e79">out: {{ a.out if a.out is not none else '–' }} dB SNR</text>
+            <line x1="616" y1="122" x2="140" y2="122" stroke="#c0392b" stroke-width="3" stroke-dasharray="7 5" marker-end="url(#ahr)"/>
+            <text x="380" y="142" text-anchor="middle" font-size="13" fill="#c0392b">back: {{ a.back if a.back is not none else '–' }} dB SNR ({{ a.margin if a.margin is not none else '–' }} dB above the decode floor)</text>
+            {% if link.geo %}
+            <line x1="90" y1="182" x2="670" y2="182" stroke="#999" stroke-width="1"/>
+            <line x1="90" y1="176" x2="90" y2="188" stroke="#999"/><line x1="670" y1="176" x2="670" y2="188" stroke="#999"/>
+            <text x="380" y="202" text-anchor="middle" font-size="12" fill="#555">{{ link.geo.mi }} mi ({{ link.geo.km }} km) straight line · bearing {{ link.geo.deg }}° {{ link.geo.compass }}</text>
+            {% endif %}
+        </svg>
+        <div class="scroll">
+        <table>
+            <tr><th>Group</th><th>Condition</th><th>Exchanges</th><th>Msg delivered</th><th>Traceroute answered</th><th>Median latency</th>
+                <th>SNR out</th><th>SNR back</th><th>Asymmetry</th><th>Margin back</th><th>Receipt RSSI</th></tr>
+            {% for r in link.rows %}
+            <tr class="{{ 'all' if loop.first else 'grp' }}">
+                <td class="g">{{ r.group }}{% if r.r2 %} <span style="font-weight:normal;color:#888">(R² {{ r.r2 }})</span>{% endif %}</td>
+                <td>{{ r.label }}</td>
+                <td class="num">{{ r.n }}</td>
+                <td class="num">{{ r.deliv if r.deliv is not none else '–' }}%</td>
+                <td class="num">{{ r.tr if r.tr is not none else '–' }}%</td>
+                <td class="num">{{ r.lat if r.lat is not none else '–' }} s</td>
+                <td class="num">{{ r.out if r.out is not none else '–' }} dB</td>
+                <td class="num">{{ r.back if r.back is not none else '–' }} dB</td>
+                <td class="num">{{ r.asym if r.asym is not none else '–' }} dB</td>
+                <td class="num">{{ r.margin if r.margin is not none else '–' }} dB</td>
+                <td class="num">{{ r.rssi if r.rssi is not none else '–' }} dBm</td>
+            </tr>
+            {% endfor %}
+        </table>
+        </div>
+        <dl class="defs">
+            <dt>Exchanges</dt><dd>4-minute cycles to Rak2 (one message + one traceroute each).</dd>
+            <dt>Msg delivered</dt><dd>Share of weather messages Rak2 confirmed end to end (a real acknowledgement, not just a relay echo).</dd>
+            <dt>Traceroute answered</dt><dd>Share of route probes that came back with the full path.</dd>
+            <dt>Median latency</dt><dd>Seconds from sending a message to its acknowledgement; retries push it up before delivery drops.</dd>
+            <dt>SNR out / back</dt><dd>Signal-to-noise ratio of the direct hop, as heard at Rak2 (out) and at home (back). Median of direct routes only.</dd>
+            <dt>Asymmetry</dt><dd>Out minus back. The home station transmits ~8 dB louder than Rak2, so the return leg is the weak one.</dd>
+            <dt>Margin back</dt><dd>How far the return signal sits above the ~{{ link.floor }} dB point where Long Moderate stops decoding. This is the number weather moves.</dd>
+            <dt>Receipt RSSI</dt><dd>Raw received power of Rak2's acknowledgement at home.</dd>
+        </dl>
+        <p class="note">Weather splits: for each weather reading, the single cut that best separates return-link SNR; the two strongest are shown (R² = share of SNR variation that one cut explains). Delivery stays near 100% on this link, so the model targets margin instead. {% if link.fitted %}Refit weekly · last fit {{ link.fitted|replace('T',' ') }} on {{ link.model_n }} direct traceroutes.{% else %}Model not fitted yet; showing default cuts.{% endif %}</p>
     </div>
+    {% endif %}
 
-    <div class="grid2">
-        <div class="panel"><h2>Hourly message delivery with weather</h2><canvas id="hourly" height="200"></canvas></div>
-        <div class="panel"><h2>Battery</h2><canvas id="batt" height="200"></canvas></div>
+    {# ---------------------------------------------------------- 2. field map #}
+    {% if field %}
+    <div class="panel">
+        <h2>2 · Field tests: where the roaming nodes got through</h2>
+        <p class="lead">Every exchange with the T1000 or Rak1 while it was away from home, placed at its GPS position (or the spot it was parked at). Press play to watch the trips unfold, or switch on the heat grid to see delivery rate by area. Home is shown only as an approximate circle.</p>
+        <div class="ctrl">
+            <button id="play">▶ Play</button>
+            <input type="range" id="slider" min="0" value="0">
+            <span id="clock">–</span>
+            <label>Day <select id="day"><option value="">all</option>{% for d in field.days %}<option>{{ d }}</option>{% endfor %}</select></label>
+            <label><input type="checkbox" id="heat"> Heat grid</label>
+        </div>
+        <div id="fmap"></div>
+        <div class="scroll" style="margin-top:12px;">
+        <table>
+            <tr><th>Spot</th><th>Segment</th><th>Date</th><th>Time</th><th>Distance from home</th><th>Exchanges</th><th>Msg delivered</th><th>Traceroute answered</th><th>Typical return path</th></tr>
+            {% for s in field.spots %}
+            <tr>
+                <td><a href="#" class="go" data-lat="{{ s.lat }}" data-lon="{{ s.lon }}">{{ s.name }}</a></td>
+                <td>{{ s.seg }}</td><td>{{ s.day }}</td><td>{{ s.time }}</td>
+                <td class="num">{{ s.mi }} mi{% if s.approx %}*{% endif %}</td>
+                <td class="num">{{ s.n }}</td>
+                <td class="num">{{ (s.deliv ~ '%') if s.deliv is not none else '–' }}</td>
+                <td class="num">{{ (s.tr ~ '%') if s.tr is not none else '–' }}</td>
+                <td><span class="path">{{ s.path }}</span></td>
+            </tr>
+            {% endfor %}
+        </table>
+        </div>
+        <p class="note">Straight-line distances. * = spot placed from its address because no GPS fix reached home. Points closer than ~0.2 mi to home are left off the map. Exchanges in transit use the nearest GPS fix within 2½ minutes.</p>
     </div>
+    {% endif %}
+
+    <div class="panel"><h2>Battery</h2><canvas id="batt" height="110"></canvas></div>
 
     <div class="panel">
         <h2>Every exchange — full route, one row per node per cycle</h2>
         <div class="scroll">
-        <table>
+        <table style="min-width:900px;">
             <tr><th>Time</th><th>Node</th>
                 <th class="tr">Path out</th><th class="tr">SNR out (dB)</th><th class="tr">Path back</th><th class="tr">SNR back (dB)</th>
                 <th class="msg">Msg delivered</th><th class="msg">Latency</th><th class="msg">Receipt SNR</th><th class="msg">Receipt RSSI</th></tr>
@@ -91,29 +171,84 @@
     </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const asym = {{ asym|tojson }}, hourly = {{ hourly|tojson }}, wx = {{ wx|tojson }}, batt = {{ batt|tojson }};
+const batt = {{ batt|tojson }}, F = {{ (field or {})|tojson }};
 const COL = {Rak2:"#1f4e79", T1000:"#c0392b", Rak1:"#2e8b57"};
-const wrap = document.getElementById("asym");
-Object.keys(asym).forEach(n => {
-  const d = document.createElement("div");
-  d.innerHTML = `<b style="color:${COL[n]||'#333'}">${n}</b><canvas height="160"></canvas>`;
-  wrap.appendChild(d);
-  new Chart(d.querySelector("canvas"), {type:"line", data:{labels:asym[n].map(p=>p.t), datasets:[
-    {label:"out", data:asym[n].map(p=>p.out), borderColor:COL[n]||"#333", pointRadius:2, spanGaps:true},
-    {label:"back", data:asym[n].map(p=>p.back), borderColor:COL[n]||"#333", borderDash:[5,4], pointRadius:2, spanGaps:true}]},
-    options:{plugins:{legend:{display:false}}, scales:{y:{suggestedMin:-20, suggestedMax:12, title:{display:true,text:"SNR dB"}}}}});
-});
-const hds = Object.keys(hourly).map(n => ({type:"bar", label:n+" %", data:hourly[n], backgroundColor:COL[n]||"#999", yAxisID:"y"}));
-hds.push({type:"line", label:"Humidity %", data:wx.hum, borderColor:"#7f8c8d", pointRadius:0, yAxisID:"y"});
-hds.push({type:"line", label:"Temp °F", data:wx.temp, borderColor:"#e67e22", pointRadius:0, yAxisID:"y2"});
-new Chart(document.getElementById("hourly"), {data:{labels:wx.labels, datasets:hds},
-  options:{scales:{y:{min:0, max:100}, y2:{position:"right", grid:{display:false}}}}});
 const bl = [...new Set(Object.values(batt).flat().map(p=>p.t))].sort();
 new Chart(document.getElementById("batt"), {type:"line", data:{labels:bl, datasets:Object.keys(batt).map(n => {
   const m = Object.fromEntries(batt[n].map(p=>[p.t,p.b]));
   return {label:n, data:bl.map(t=>m[t] ?? null), borderColor:COL[n]||"#333", spanGaps:true, pointRadius:2};
 })}, options:{scales:{y:{min:0, max:100, title:{display:true,text:"%"}}}}});
+
+if (F.points && document.getElementById("fmap")) {
+  const OK = "#2e8b57", BAD = "#c0392b";
+  const map = L.map("fmap", {scrollWheelZoom:false, zoomSnap:0.25});
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+    {maxZoom:19, attribution:'&copy; OpenStreetMap contributors &copy; CARTO'}).addTo(map);
+  const fixed = [];
+  if (F.fuzz) {
+    fixed.push(L.circle([F.fuzz.lat, F.fuzz.lon], {radius:F.fuzz.r, color:"#1f4e79", weight:1, dashArray:"4 4", fillOpacity:.08})
+      .bindTooltip("Home station (approximate area)").addTo(map));
+  }
+  if (F.rak2) {
+    fixed.push(L.circleMarker([F.rak2.lat, F.rak2.lon], {radius:8, color:"#1f4e79", fillColor:"#1f4e79", fillOpacity:.9})
+      .bindTooltip("Rak2 · fixed relay on the catwalk").addTo(map));
+  }
+  const ptLayer = L.layerGroup().addTo(map), heatLayer = L.layerGroup();
+  const legend = L.control({position:"bottomright"});
+  legend.onAdd = () => { const d = L.DomUtil.create("div","legend");
+    d.innerHTML = `<span class="sw" style="background:${OK}"></span>delivered<br><span class="sw" style="background:${BAD}"></span>not delivered<br><span class="sw" style="background:#1f4e79"></span>Rak2 relay<br>ring = T1000 · dot = Rak1`; return d; };
+  legend.addTo(map);
+
+  let pts = [], idx = 0, timer = null;
+  const slider = document.getElementById("slider"), clock = document.getElementById("clock"), playBtn = document.getElementById("play");
+  function mk(p, hot) {
+    const c = p.ok ? OK : BAD, t1 = p.node === "T1000";
+    return L.circleMarker([p.lat, p.lon], {radius: hot ? 9 : (t1 ? 6 : 4), color:c, weight: t1 ? 2 : 1,
+      fillColor:c, fillOpacity: t1 ? .15 : .75, opacity: hot ? 1 : .8})
+      .bindTooltip(`${p.t} · ${p.node} · ${p.spot}<br>message ${p.ok ? "delivered" : "not delivered"}${p.path ? "<br>back: " + p.path : ""}`);
+  }
+  function draw() {
+    ptLayer.clearLayers();
+    for (let i = 0; i < idx && i < pts.length; i++) mk(pts[i], i === idx - 1).addTo(ptLayer);
+    clock.textContent = idx ? pts[idx-1].t : "–";
+    slider.value = idx;
+  }
+  function heat() {
+    heatLayer.clearLayers();
+    const cell = 0.0015, g = {};
+    pts.slice(0, idx).forEach(p => { const k = Math.floor(p.lat/cell)+","+Math.floor(p.lon/cell);
+      (g[k] = g[k] || {n:0, ok:0}).n++; g[k].ok += p.ok ? 1 : 0; });
+    Object.entries(g).forEach(([k, v]) => { const [a, b] = k.split(",").map(Number), r = v.ok / v.n;
+      const col = `hsl(${Math.round(120*r)},65%,45%)`;
+      L.rectangle([[a*cell, b*cell], [(a+1)*cell, (b+1)*cell]], {color:col, weight:0, fillColor:col, fillOpacity:Math.min(.25 + v.n/40, .7)})
+        .bindTooltip(`${Math.round(100*r)}% delivered (${v.n} exchanges)`).addTo(heatLayer); });
+  }
+  function load() {
+    const day = document.getElementById("day").value;
+    pts = F.points.filter(p => !day || p.day === day);
+    slider.max = pts.length; idx = pts.length; draw(); heat();
+    const b = L.latLngBounds(pts.map(p => [p.lat, p.lon]).concat(fixed.map(f => f.getLatLng())));
+    if (b.isValid()) map.fitBounds(b.pad(0.05));
+  }
+  function stop() { clearInterval(timer); timer = null; playBtn.textContent = "▶ Play"; }
+  playBtn.onclick = () => {
+    if (timer) return stop();
+    if (idx >= pts.length) idx = 0;
+    playBtn.textContent = "❚❚ Pause";
+    timer = setInterval(() => { if (idx >= pts.length) return stop(); idx++; draw();
+      if (document.getElementById("heat").checked) heat(); }, 120);
+  };
+  slider.oninput = () => { stop(); idx = +slider.value; draw(); heat(); };
+  document.getElementById("day").onchange = () => { stop(); load(); };
+  document.getElementById("heat").onchange = e => {
+    if (e.target.checked) { heat(); heatLayer.addTo(map); ptLayer.remove(); }
+    else { heatLayer.remove(); ptLayer.addTo(map); } };
+  document.querySelectorAll("a.go").forEach(a => a.onclick = e => { e.preventDefault();
+    map.setView([+a.dataset.lat, +a.dataset.lon], 16); document.getElementById("fmap").scrollIntoView({behavior:"smooth"}); });
+  load();
+}
 </script>
 </body>
 </html>
