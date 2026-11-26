@@ -1,4 +1,13 @@
 <style>
+/* base button styles live here so every page gets them, even pages without site.css */
+.site-nav .nav-bar { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; max-width:640px; margin:0 auto 15px; }
+.site-nav .nav-link { flex:1; min-width:140px; text-align:center; background:#fff; border:2px solid #1a1a1a; border-radius:8px; box-shadow:0 2px 4px rgba(0,0,0,.1); padding:14px 22px; color:#2c3e50; font-weight:bold; text-decoration:none; font-size:1rem; transition:.15s; }
+.site-nav .nav-link:hover { box-shadow:0 4px 8px rgba(0,0,0,.15); transform:translateY(-1px); }
+@media (max-width:600px) {
+  .site-nav .nav-bar { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; max-width:100%; margin:0 auto 10px; }
+  .site-nav .nav-link { flex:initial; min-width:0; padding:8px 4px; font-size:.72rem; line-height:1.2; border-radius:6px; }
+  .site-nav .nav-bar.radio { grid-template-columns:repeat(2,1fr); }
+}
 .site-nav .nav-group-label { text-align:center; font-size:1.3rem; letter-spacing:0.05em; text-transform:uppercase; color:#2c3e50; margin:0 0 8px; font-weight:bold; }
 .site-nav .nav-group-label.radio { color:#1f4e79; display:flex; align-items:center; justify-content:center; gap:10px; }
 .site-nav .antenna { width:34px; height:34px; flex:none; }
