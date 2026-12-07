@@ -116,7 +116,16 @@ def fit_model(df):
             "y_obs", mu=mu, alpha=alpha, observed=df["count"].values
         )
 
-        trace = pm.sample(500, tune=1000, chains=4, progressbar=False, random_seed=42)
+        # Pi-sized MCMC: 2 chains x (500 tune + 500 draws), one chain per core.
+        # Uses the faster nutpie sampler when installed, else PyMC's default NUTS.
+        try:
+            import nutpie  # noqa: F401
+            sampler = "nutpie"
+        except ImportError:
+            sampler = "pymc"
+        print(f"Sampler: {sampler}")
+        trace = pm.sample(500, tune=500, chains=2, cores=2, nuts_sampler=sampler,
+                          progressbar=False, random_seed=42)
         pm.compute_log_likelihood(trace)
 
     return trace, model, scale_params, df, species_names, species_idx, hours_sorted, hour_idx
