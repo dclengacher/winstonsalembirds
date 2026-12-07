@@ -116,7 +116,7 @@ def fit_model(df):
             "y_obs", mu=mu, alpha=alpha, observed=df["count"].values
         )
 
-        trace = pm.sample(1000, tune=1000, chains=4, progressbar=False, random_seed=42)
+        trace = pm.sample(500, tune=1000, chains=4, progressbar=False, random_seed=42)
         pm.compute_log_likelihood(trace)
 
     return trace, model, scale_params, df, species_names, species_idx, hours_sorted, hour_idx
@@ -250,6 +250,7 @@ def main():
         "hours": hours_sorted,
         "model_spec": "nb_glmm_hourcat_seasonal_v3",
         "scale_params": scale_params,
+        "train_end": str(pd.to_datetime(df_raw["hour_bin"]).max().date()),
         "elpd_loo": fit_diagnostics["elpd_loo"],
         "promoted": False,
     }

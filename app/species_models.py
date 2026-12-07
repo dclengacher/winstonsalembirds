@@ -100,7 +100,13 @@ def get_species_model_data():
     today = date.today()
     days = [DATA_START + timedelta(days=i) for i in range((today - DATA_START).days + 1)]
     day_labels = [d.isoformat() for d in days]
-    z_today = _season_z(today, season_scale)
+    # Never project the season curve past the model's training data: a quadratic
+    # in day explodes beyond its edge. Days after train_end reuse train_end's value.
+    train_end = date.fromisoformat(meta["train_end"]) if meta.get("train_end") \
+        else datetime.strptime(meta["fit_timestamp"][:8], "%Y%m%d").date() - timedelta(days=1)
+    def _z(d):
+        return _season_z(min(d, train_end), season_scale)
+    z_today = _z(today)
 
     species = []
     for rank, name in enumerate(top, 1):
@@ -120,7 +126,7 @@ def get_species_model_data():
 
         # Expected daily (5am-8pm) total across the season
         hour_sum = sum(math.exp(hc[h]) for h in hours)
-        daily_pred = [math.exp(base + season_term(_season_z(d, season_scale))) * hour_sum for d in days]
+        daily_pred = [math.exp(base + season_term(_z(d))) * hour_sum for d in days]
         actual = [daily_actual.get(name, {}).get(lbl, 0) for lbl in day_labels]
 
         # Season status: slope of the log-curve today, per week
