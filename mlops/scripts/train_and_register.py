@@ -14,6 +14,9 @@ data (capped at MAX_SPECIES), not a frozen all-time top 20.
 Promotion: newest converged fit wins. ELPD isn't comparable across fits on
 different data, so it's recorded but no longer used as the gate.
 """
+import os
+# Let JAX/NumPyro run 2 chains in parallel on the Pi's CPU cores (must be set before jax loads)
+os.environ.setdefault("XLA_FLAGS", "--xla_force_host_platform_device_count=2")
 import json
 import numpy as np
 import pandas as pd
@@ -117,12 +120,15 @@ def fit_model(df):
         )
 
         # Pi-sized MCMC: 2 chains x (500 tune + 500 draws), one chain per core.
-        # Uses the faster nutpie sampler when installed, else PyMC's default NUTS.
-        try:
-            import nutpie  # noqa: F401
-            sampler = "nutpie"
-        except ImportError:
-            sampler = "pymc"
+        # Prefers NumPyro (JAX), then nutpie, else PyMC's default NUTS -- same model either way.
+        sampler = "pymc"
+        for cand in ("numpyro", "nutpie"):
+            try:
+                __import__(cand)
+                sampler = cand
+                break
+            except ImportError:
+                pass
         print(f"Sampler: {sampler}")
         trace = pm.sample(500, tune=500, chains=2, cores=2, nuts_sampler=sampler,
                           progressbar=False, random_seed=42)
