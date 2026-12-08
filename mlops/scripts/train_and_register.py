@@ -87,23 +87,27 @@ def fit_model(df):
         }
         hour_effect = pm.ZeroSumNormal("hour_effect", sigma=1, shape=n_hours)
 
-        mu_species = pm.Normal("mu_species", mu=0, sigma=1)
+        # Non-centered random effects (z * sigma) avoid the "funnel" that stalls NUTS,
+        # and species offsets are centered on 0 so they don't compete with `intercept`
+        # (the old mu_species + intercept pair was unidentifiable -> R-hat 1.37).
         sigma_species = pm.HalfNormal("sigma_species", sigma=1)
-        species_offset = pm.Normal(
-            "species_offset", mu=mu_species, sigma=sigma_species, shape=n_species
-        )
+        z_species = pm.Normal("z_species", 0, 1, shape=n_species)
+        species_offset = pm.Deterministic("species_offset", sigma_species * z_species)
 
         sigma_hour_species = pm.HalfNormal("sigma_hour_species", sigma=0.5)
-        hour_species = pm.ZeroSumNormal(
-            "hour_species", sigma=sigma_hour_species, shape=(n_species, n_hours), n_zerosum_axes=1
+        z_hour_species = pm.ZeroSumNormal(
+            "z_hour_species", sigma=1, shape=(n_species, n_hours), n_zerosum_axes=1
         )
+        hour_species = pm.Deterministic("hour_species", sigma_hour_species * z_hour_species)
 
         beta_day = pm.Normal("beta_season_day", mu=0, sigma=1)
         beta_day2 = pm.Normal("beta_season_day2", mu=0, sigma=1)
         sigma_day_species = pm.HalfNormal("sigma_day_species", sigma=0.5)
-        b_day_species = pm.Normal("b_day_species", mu=0, sigma=sigma_day_species, shape=n_species)
+        z_day = pm.Normal("z_day_species", 0, 1, shape=n_species)
+        b_day_species = pm.Deterministic("b_day_species", sigma_day_species * z_day)
         sigma_day2_species = pm.HalfNormal("sigma_day2_species", sigma=0.5)
-        b_day2_species = pm.Normal("b_day2_species", mu=0, sigma=sigma_day2_species, shape=n_species)
+        z_day2 = pm.Normal("z_day2_species", 0, 1, shape=n_species)
+        b_day2_species = pm.Deterministic("b_day2_species", sigma_day2_species * z_day2)
 
         linpred = intercept + species_offset[species_idx]
         for feat in FIXED_FEATURES:
@@ -263,7 +267,7 @@ def main():
         "n_zero_rows": int((df_scaled["count"] == 0).sum()),
         "features": FIXED_FEATURES + ["hour_of_day (categorical)"] + SEASON_FEATURES,
         "hours": hours_sorted,
-        "model_spec": "nb_glmm_hourcat_seasonal_v3",
+        "model_spec": "nb_glmm_hourcat_seasonal_v4_noncentered",
         "scale_params": scale_params,
         "train_end": str(pd.to_datetime(df_raw["hour_bin"]).max().date()),
         "elpd_loo": fit_diagnostics["elpd_loo"],
