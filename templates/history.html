@@ -253,6 +253,22 @@ ORDER BY block ASC;</code></pre>
             <p>The BirdNET-Pi hardware was already running full-time, so when an RTL-SDR dongle showed up cheap, it was hard to resist plugging it in just to see what else the same little Pi could listen to. It turned out that a $30 USB stick, an antenna, and readsb are enough to decode ADS-B broadcasts from aircraft passing overhead &mdash; the same signals air traffic control uses, just picked up from a backyard. It's a just-for-fun addition, not the point of the project, and it was later retired to free up memory on the Pi for the radio lab.</p>
         </div>
     </div>
+
+    <div class="story-block">
+        <img src="/static/history/12_mesh_nodes.jpg" alt="A Meshtastic node (yellow) and a MeshCore node (white) on a windowsill" onerror="if(!this.dataset.retried){this.dataset.retried='1';setTimeout(()=>{this.src=this.src.split('?')[0]+'?retry='+Date.now();},500);}">
+        <div class="story-text">
+            <h2>Into the mesh: Meshtastic and MeshCore</h2>
+            <p>With the bird station running on its own, the next chapter turned to off-grid radio. Two LoRa nodes now sit side by side on the windowsill: a Meshtastic node (yellow) and a MeshCore node (white). Both use the same 915&nbsp;MHz radio hardware but organize the network differently &mdash; Meshtastic floods every message through every node, while MeshCore routes through dedicated repeaters. Already the white node is hearing repeaters as far off as Raleigh. Running them in parallel is the start of the Off-Grid Communications Lab.</p>
+        </div>
+    </div>
+
+    <div class="story-block">
+        <img src="/static/history/13_solar_node_mast.jpg" alt="Solar-powered LoRa node hung on a mast among bare winter trees" onerror="if(!this.dataset.retried){this.dataset.retried='1';setTimeout(()=>{this.src=this.src.split('?')[0]+'?retry='+Date.now();},500);}">
+        <div class="story-text">
+            <h2>Getting above the roofline</h2>
+            <p>At 915&nbsp;MHz, height matters more than power. This solar-powered node is hoisted on a mast up into the trees, clearing the roofline with a view toward downtown. Winter is the ideal time to start: with the leaves down, it sets a clean baseline before spring foliage starts soaking up signal &mdash; exactly the kind of seasonal effect the lab is built to measure.</p>
+        </div>
+    </div>
 </div>
 </body>
 </html>
